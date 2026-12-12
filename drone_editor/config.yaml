@@ -44,6 +44,10 @@ music:
 
 # 7. 輸出與硬體加速設定（Mac Studio M4 VideoToolbox）
 render:
+  # 輸出畫幅：9:16（短影音豎屏）、16:9（原片橫屏）、4:5（IG 貼文）、both（同時輸出 16:9 + 9:16）
+  aspect_ratio: "9:16"
+  # 剪輯節奏：hook_short（黃金 3 秒 Hook 快節奏）或 cinematic（電影氛圍長鏡頭）
+  pacing_mode: hook_short
   # 輸出解析度：保持原始填 "source"，或指定 "3840x2160" / "1920x1080"
   resolution: source
   # 輸出幀率：保持原始填 0，或指定 30 / 60

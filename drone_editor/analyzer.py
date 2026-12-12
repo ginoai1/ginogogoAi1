@@ -41,6 +41,7 @@ class ClipCandidate:
     tech_score: float
     avg_luma: float
     detected_profile: str
+    crop_x_ratio: float = 0.5
     thumbnail_path: Optional[str] = None
     # 以下欄位由 ai_curator 填入
     ai_score: Optional[float] = None
@@ -175,6 +176,7 @@ def analyze_video_segments(
     exp_vals: List[float] = []
     luma_vals: List[float] = []
     motion_vals: List[float] = []
+    focus_x_vals: List[float] = []
     prev_small = None
 
     t = usable_start
@@ -204,11 +206,27 @@ def analyze_video_segments(
             diff = 4.0
         prev_small = gray
 
+        # 4. 水平視覺重心（用於 9:16 / 4:5 智慧構圖裁切）
+        gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+        mag = np.sqrt(gx * gx + gy * gy)
+        col_energy = np.mean(mag, axis=0)
+        total_energy = float(np.sum(col_energy))
+        if total_energy > 1e-3:
+            xs = np.linspace(0.0, 1.0, len(col_energy))
+            raw_cx = float(np.sum(col_energy * xs) / total_energy)
+            # 向中心溫和阻尼，避免裁切過度貼邊
+            focus_x = 0.5 + (raw_cx - 0.5) * 0.7
+            focus_x = max(0.15, min(0.85, focus_x))
+        else:
+            focus_x = 0.5
+
         timestamps.append(t)
         sharp_vals.append(sharp_score)
         exp_vals.append(exp_score)
         luma_vals.append(mean_luma)
         motion_vals.append(diff)
+        focus_x_vals.append(focus_x)
         t += step_sec
 
     if len(timestamps) < 2:
@@ -231,6 +249,7 @@ def analyze_video_segments(
         s_sharp = float(np.mean(sharp_vals[i:j]))
         s_exp = float(np.mean(exp_vals[i:j]))
         s_luma = float(np.mean(luma_vals[i:j]))
+        s_focus_x = float(np.mean(focus_x_vals[i:j]))
 
         m_slice = motion_vals[i:j]
         m_mean = float(np.mean(m_slice))
@@ -245,14 +264,14 @@ def analyze_video_segments(
             smooth = max(2.0, min(10.0, 9.5 - m_std * 0.5))
 
         tech = round(s_sharp * 0.35 + s_exp * 0.30 + smooth * 0.35, 3)
-        scored_windows.append((tech, seg_start, seg_end, s_sharp, s_exp, smooth, s_luma))
+        scored_windows.append((tech, seg_start, seg_end, s_sharp, s_exp, smooth, s_luma, s_focus_x))
 
     # 貪婪挑選不重疊的高分片段
     scored_windows.sort(key=lambda x: x[0], reverse=True)
     chosen: List[ClipCandidate] = []
     thumb_dir.mkdir(parents=True, exist_ok=True)
 
-    for idx, (tech, s_start, s_end, s_sharp, s_exp, smooth, s_luma) in enumerate(scored_windows):
+    for idx, (tech, s_start, s_end, s_sharp, s_exp, smooth, s_luma, s_focus_x) in enumerate(scored_windows):
         if any(not (s_end <= c.start_sec or s_start >= c.end_sec) for c in chosen):
             continue
 
@@ -285,6 +304,7 @@ def analyze_video_segments(
                 tech_score=tech,
                 avg_luma=round(s_luma, 1),
                 detected_profile=meta.detected_profile,
+                crop_x_ratio=round(s_focus_x, 3),
                 thumbnail_path=thumb_path,
                 final_score=tech,
             )

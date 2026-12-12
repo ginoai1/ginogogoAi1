@@ -10,7 +10,12 @@ from drone_editor.ai_curator import _parse_ai_json, select_and_order_clips
 from drone_editor.analyzer import ClipCandidate, detect_dji_color_profile
 from drone_editor.color_grader import build_color_filter_chain
 from drone_editor.music_sync import align_clips_to_beats
-from drone_editor.renderer import build_render_command, select_video_encoder
+from drone_editor.renderer import (
+    build_render_command,
+    build_title_overlay_filters,
+    select_video_encoder,
+)
+from drone_editor.social_copy import generate_social_copy
 
 
 def _make_clip(
@@ -108,6 +113,54 @@ class TestDroneEditor(unittest.TestCase):
         self.assertIn("xfade=transition=fade", joined)
         self.assertIn("hevc_videotoolbox", joined)
         self.assertIn("/tmp/out.mp4", joined)
+
+    def test_hook_short_pacing_mode(self):
+        clips = [
+            _make_clip("low", dur=6.0, score=7.0, shot_type="establishing"),
+            _make_clip("best", dur=6.0, score=9.8, shot_type="reveal"),
+            _make_clip("mid", dur=6.0, score=8.2, shot_type="tracking"),
+        ]
+        ordered = select_and_order_clips(clips, target_duration_sec=12.0, pacing_mode="hook_short")
+        self.assertEqual(ordered[0].clip_id, "best")
+        self.assertAlmostEqual(ordered[0].duration_sec, 2.2)
+        self.assertLessEqual(ordered[1].duration_sec, 3.2)
+
+    def test_smart_9x16_framing_filter(self):
+        chain = build_color_filter_chain(
+            color_profile="dlog_m",
+            style_preset="cinematic",
+            aspect_ratio="9:16",
+            crop_x_ratio=0.72,
+        )
+        joined = ",".join(chain)
+        self.assertIn("crop='min(iw,ih*9/16)':'ih':'(iw-min(iw,ih*9/16))*0.720':0", joined)
+        self.assertIn("scale=1080:1920:flags=lanczos", joined)
+
+    def test_title_overlay_filters(self):
+        filters = build_title_overlay_filters(
+            title_text="花蓮・清水斷崖",
+            subtitle_text="DJI AIR 3 : 2026",
+            aspect_ratio="9:16",
+        )
+        self.assertEqual(len(filters), 2)
+        self.assertIn("花蓮・清水斷崖", filters[0])
+        self.assertIn("DJI AIR 3 \\: 2026", filters[1])
+
+    def test_generate_social_copy(self):
+        c = _make_clip("a", dur=3.0, score=9.5)
+        c.ai_note = "碧藍海岸線與懸崖俯拍"
+        copy_pack = generate_social_copy(
+            clips=[c],
+            title_text="花蓮・清水斷崖",
+            subtitle_text="DJI AIR 3",
+            style_preset="cinematic",
+            aspect_ratio="9:16",
+            pacing_mode="hook_short",
+        )
+        self.assertEqual(len(copy_pack["titles"]), 3)
+        self.assertIn("花蓮・清水斷崖", copy_pack["full_post"])
+        self.assertIn("#DJIAir3", copy_pack["hashtags"])
+        self.assertIn("#Reels", copy_pack["hashtags"])
 
 
 if __name__ == "__main__":

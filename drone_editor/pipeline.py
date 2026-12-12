@@ -37,6 +37,7 @@ from .analyzer import ClipCandidate, analyze_video_segments, discover_videos
 from .color_grader import resolve_lut_path
 from .music_sync import align_clips_to_beats, detect_beats
 from .renderer import build_render_command, execute_render, render_split_preview
+from .social_copy import generate_social_copy
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 DEFAULT_CONFIG = PACKAGE_DIR / "config.yaml"
@@ -66,6 +67,20 @@ def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
         default=None,
         help="覆蓋調色風格（預設讀 config.yaml）",
     )
+    parser.add_argument(
+        "--aspect",
+        choices=["9:16", "16:9", "4:5", "both"],
+        default=None,
+        help="輸出畫幅比例（9:16 豎屏 / 16:9 橫屏 / 4:5 IG / both 同時輸出 16:9 與 9:16）",
+    )
+    parser.add_argument(
+        "--pacing",
+        choices=["hook_short", "cinematic"],
+        default=None,
+        help="剪輯節奏（hook_short 黃金 3 秒快節奏 / cinematic 電影氛圍）",
+    )
+    parser.add_argument("--title", default="", help="選配：片頭電影主標題（例如：花蓮・清水斷崖）")
+    parser.add_argument("--subtitle", default="", help="選配：片頭副標題（例如：DJI AIR 3 · 2026）")
     parser.add_argument("--music", "-m", default=None, help="選配：背景音樂檔案（.mp3 / .wav）")
     parser.add_argument("--target-duration", type=float, default=None, help="成片目標總秒數")
     parser.add_argument("--no-ai", action="store_true", help="停用 MLX-VLM，僅用 OpenCV 技術分挑片")
@@ -91,6 +106,8 @@ def main(argv: List[str] | None = None) -> int:
     render_cfg = cfg.get("render", {})
     luts_cfg = cfg.get("luts", {})
 
+    aspect_ratio = args.aspect or str(render_cfg.get("aspect_ratio", "16:9"))
+    pacing_mode = args.pacing or str(render_cfg.get("pacing_mode", "cinematic"))
     target_dur = args.target_duration or float(analysis_cfg.get("target_duration_sec", 45))
 
     # 檢查 LUT 檔案
@@ -107,7 +124,9 @@ def main(argv: List[str] | None = None) -> int:
         print(f"[錯誤] 在 {input_path} 找不到任何影片檔案。")
         return 1
 
-    print(f"[掃描] 找到 {len(videos)} 支空拍機影片，開始技術分析...")
+    print(
+        f"[掃描] 找到 {len(videos)} 支空拍機影片 | 畫幅={aspect_ratio} | 節奏={pacing_mode}，開始技術分析..."
+    )
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="air3_thumbs_"))
     try:
@@ -146,28 +165,51 @@ def main(argv: List[str] | None = None) -> int:
             enabled=ai_enabled,
         )
 
-        selected = select_and_order_clips(curated, target_duration_sec=target_dur)
+        selected = select_and_order_clips(
+            curated,
+            target_duration_sec=target_dur,
+            pacing_mode=pacing_mode,
+        )
 
         # 音樂卡點對齊
         music_path = Path(args.music).expanduser().resolve() if args.music else None
         transition_mode = render_cfg.get("transition", "fade")
+        if pacing_mode == "hook_short":
+            # 短影音爆款模式預設俐落硬切，節奏感最強
+            transition_mode = "none"
         if music_path and music_path.is_file() and music_cfg.get("beat_sync", True):
             beats = detect_beats(music_path)
             if beats:
                 selected = align_clips_to_beats(
                     selected,
                     beats,
-                    min_clip_sec=float(analysis_cfg.get("min_clip_sec", 3.0)),
-                    max_clip_sec=float(analysis_cfg.get("max_clip_sec", 7.0)),
+                    min_clip_sec=2.0 if pacing_mode == "hook_short" else float(analysis_cfg.get("min_clip_sec", 3.0)),
+                    max_clip_sec=3.6 if pacing_mode == "hook_short" else float(analysis_cfg.get("max_clip_sec", 7.0)),
                 )
-                # 音樂卡點時改用乾淨硬切，節拍對齊最精準
                 transition_mode = "none"
 
-        # 輸出剪輯計畫 JSON（方便檢視或微調）
+        # 輸出剪輯計畫 JSON 與 AI 社群貼文文案 JSON
         plan_path = output_path.with_suffix(".plan.json")
+        social_path = output_path.with_suffix(".social.json")
+        social_copy = generate_social_copy(
+            clips=selected,
+            title_text=args.title,
+            subtitle_text=args.subtitle,
+            style_preset=style_preset,
+            aspect_ratio=aspect_ratio,
+            pacing_mode=pacing_mode,
+        )
+        with open(social_path, "w", encoding="utf-8") as sf:
+            json.dump(social_copy, sf, ensure_ascii=False, indent=2)
+        print(f"[文案] 已自動生成短影音標題、貼文與 Hashtag：{social_path}")
+
         plan_data = {
             "color_profile": color_profile,
             "style_preset": style_preset,
+            "aspect_ratio": aspect_ratio,
+            "pacing_mode": pacing_mode,
+            "title": args.title,
+            "subtitle": args.subtitle,
             "dlog_lut": str(dlog_lut) if dlog_lut else None,
             "creative_lut": str(creative_lut) if creative_lut else None,
             "music": str(music_path) if music_path else None,
@@ -197,34 +239,55 @@ def main(argv: List[str] | None = None) -> int:
             )
             print(f"[預覽] 調色前後對比圖已存至：{preview_img}")
 
-        cmd = build_render_command(
-            clips=selected,
-            output_path=output_path,
-            color_profile=color_profile,
-            style_preset=style_preset,
-            dlog_lut_path=dlog_lut,
-            creative_lut_path=creative_lut,
-            music_path=music_path,
-            music_volume=float(music_cfg.get("volume", 0.85)),
-            music_fade_in=float(music_cfg.get("fade_in_sec", 1.5)),
-            music_fade_out=float(music_cfg.get("fade_out_sec", 2.5)),
-            resolution=str(render_cfg.get("resolution", "source")),
-            target_fps=int(render_cfg.get("fps", 0)),
-            prefer_hardware=bool(render_cfg.get("prefer_hardware_encoder", True)),
-            ten_bit=bool(render_cfg.get("ten_bit", True)),
-            bitrate_mbps=int(render_cfg.get("bitrate_mbps", 45)),
-            transition=transition_mode,
-            transition_sec=float(render_cfg.get("transition_sec", 0.4)),
-            sharpen_amount=float(render_cfg.get("sharpen_amount", 0.35)),
-            auto_exposure=bool(render_cfg.get("auto_exposure_balance", True)),
+        # 決定要輸出的畫幅清單（both 會同時輸出 16:9 主檔與 _9x16.mp4 豎屏版）
+        render_targets = (
+            [
+                ("16:9", output_path),
+                ("9:16", output_path.with_name(f"{output_path.stem}_9x16.mp4")),
+            ]
+            if aspect_ratio == "both"
+            else [(aspect_ratio, output_path)]
         )
 
-        if args.dry_run:
-            print("[Dry-Run] 僅輸出計畫檔，略過渲染。預計 FFmpeg 指令長度：", len(cmd), "個參數。")
-            return 0
+        for target_ar, target_out in render_targets:
+            cmd = build_render_command(
+                clips=selected,
+                output_path=target_out,
+                color_profile=color_profile,
+                style_preset=style_preset,
+                dlog_lut_path=dlog_lut,
+                creative_lut_path=creative_lut,
+                music_path=music_path,
+                music_volume=float(music_cfg.get("volume", 0.85)),
+                music_fade_in=float(music_cfg.get("fade_in_sec", 1.5)),
+                music_fade_out=float(music_cfg.get("fade_out_sec", 2.5)),
+                resolution=str(render_cfg.get("resolution", "source")),
+                target_fps=int(render_cfg.get("fps", 0)),
+                prefer_hardware=bool(render_cfg.get("prefer_hardware_encoder", True)),
+                ten_bit=bool(render_cfg.get("ten_bit", True)),
+                bitrate_mbps=int(render_cfg.get("bitrate_mbps", 45)),
+                transition=transition_mode,
+                transition_sec=float(render_cfg.get("transition_sec", 0.4)),
+                sharpen_amount=float(render_cfg.get("sharpen_amount", 0.35)),
+                auto_exposure=bool(render_cfg.get("auto_exposure_balance", True)),
+                aspect_ratio=target_ar,
+                title_text=args.title,
+                subtitle_text=args.subtitle,
+            )
 
-        execute_render(cmd)
-        print(f"[完成] 成片已輸出至：{output_path}")
+            if args.dry_run:
+                print(
+                    f"[Dry-Run] ({target_ar}) 僅輸出計畫檔，略過渲染。預計 FFmpeg 指令長度：",
+                    len(cmd),
+                    "個參數。",
+                )
+                continue
+
+            print(f"[渲染] 開始輸出 {target_ar} 版本 -> {target_out.name}")
+            execute_render(cmd)
+
+        if not args.dry_run:
+            print(f"[完成] 成片已輸出至：{output_path}")
         return 0
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

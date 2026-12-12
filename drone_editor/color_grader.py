@@ -62,14 +62,29 @@ def build_color_filter_chain(
     sharpen_amount: float = 0.35,
     resolution: str = "source",
     target_fps: int = 0,
+    aspect_ratio: str = "16:9",
+    crop_x_ratio: float = 0.5,
 ) -> List[str]:
-    """組合單一片段的完整 FFmpeg 視訊調色與輸出濾鏡列表。"""
+    """組合單一片段的完整 FFmpeg 視訊調色、智慧畫幅裁切與輸出濾鏡列表。"""
     filters: List[str] = []
 
-    # 1. 解析度與幀率統一（多片段串接 / xfade 前必須一致）
-    if resolution and resolution != "source" and "x" in resolution:
+    # 1. 智慧畫幅裁切與解析度統一（支援 9:16 短影音豎屏 / 4:5 IG / 16:9 橫屏）
+    cx = max(0.0, min(1.0, float(crop_x_ratio)))
+    if aspect_ratio == "9:16":
+        # 以水平視覺重心 cx 智慧裁切 9:16，輸出 1080x1920（Reels / Shorts / TikTok 原生最佳規格）
+        filters.append(
+            f"crop='min(iw,ih*9/16)':'ih':'(iw-min(iw,ih*9/16))*{cx:.3f}':0"
+        )
+        filters.append("scale=1080:1920:flags=lanczos")
+    elif aspect_ratio == "4:5":
+        filters.append(
+            f"crop='min(iw,ih*4/5)':'ih':'(iw-min(iw,ih*4/5))*{cx:.3f}':0"
+        )
+        filters.append("scale=1080:1350:flags=lanczos")
+    elif resolution and resolution != "source" and "x" in resolution:
         w, h = resolution.lower().split("x", 1)
         filters.append(f"scale={w}:{h}:flags=lanczos")
+
     if target_fps and target_fps > 0:
         filters.append(f"fps={target_fps}")
 

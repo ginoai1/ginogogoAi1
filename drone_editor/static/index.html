@@ -388,6 +388,34 @@
         <div class="card-title">調色與剪輯設定</div>
 
         <div class="field">
+          <label for="aspectSelect">輸出畫幅（智慧構圖裁切）</label>
+          <select id="aspectSelect">
+            <option value="9:16" selected>9:16 短影音豎屏（Reels / Shorts / TikTok）</option>
+            <option value="both">雙版本同時輸出（16:9 收藏 + 9:16 短影音）</option>
+            <option value="16:9">16:9 原始橫屏（YouTube / 收藏）</option>
+            <option value="4:5">4:5 IG 貼文直幅</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pacingSelect">導演剪輯節奏</label>
+          <select id="pacingSelect">
+            <option value="hook_short" selected>🔥 短影音爆款（黃金 3 秒 Hook＋快切）</option>
+            <option value="cinematic">🎬 電影氛圍（長運鏡＋緩慢敘事）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="titleInput">片頭電影主標題（選配，同時用於生成文案）</label>
+          <input type="text" id="titleInput" placeholder="例如：花蓮・清水斷崖" />
+        </div>
+
+        <div class="field">
+          <label for="subtitleInput">片頭副標題（選配）</label>
+          <input type="text" id="subtitleInput" placeholder="例如：DJI AIR 3 · 2026" />
+        </div>
+
+        <div class="field">
           <label for="styleSelect">調色風格</label>
           <select id="styleSelect">
             <option value="cinematic" selected>電影冷暖對比（Cinematic）</option>
@@ -445,7 +473,7 @@
           <div class="dropzone" id="dropzone">
             <div class="dropzone-icon">🎬</div>
             <h2>把 DJI Air 3 影片直接拖進這裡</h2>
-            <p>放開滑鼠就會自動開始挑片、調色與 4K 硬體加速輸出</p>
+            <p>放開滑鼠就會自動開始挑片、調色、上字卡與硬體加速輸出</p>
             <span class="hint">支援多支 .MP4 / .MOV 一次拖曳，或點此選取檔案</span>
             <input type="file" id="fileInput" accept=".mp4,.mov,.m4v,.mkv" multiple hidden />
           </div>
@@ -484,14 +512,29 @@
 
           <div class="media-grid">
             <div class="video-box" id="videoBox" style="display:none;">
-              <div style="font-size:13px; color:var(--success); margin-bottom:8px; font-weight:600;">
-                ✅ 4K 成片已完成
+              <div style="font-size:13px; color:var(--success); margin-bottom:8px; font-weight:600; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span>✅ 成片已完成</span>
+                <div id="dualSwitch" style="display:none; gap:6px;">
+                  <button class="btn secondary" id="playMainBtn" style="padding:4px 10px; font-size:12px;">16:9 橫版</button>
+                  <button class="btn secondary" id="playVertBtn" style="padding:4px 10px; font-size:12px;">9:16 豎版</button>
+                </div>
               </div>
-              <video id="resultVideo" controls playsinline></video>
+              <video id="resultVideo" controls playsinline style="max-height:520px;"></video>
               <div class="action-row">
                 <button class="btn" id="revealBtn">在 Finder 中顯示成片</button>
-                <a class="btn secondary" id="downloadBtn" download style="text-decoration:none;">下載 .mp4</a>
+                <a class="btn secondary" id="downloadBtn" download style="text-decoration:none;">下載主成片 .mp4</a>
+                <a class="btn secondary" id="downloadVertBtn" download style="text-decoration:none; display:none;">下載 9:16 豎版 .mp4</a>
               </div>
+            </div>
+
+            <!-- AI 短影音文案與 Hashtag 卡片 -->
+            <div id="socialBox" style="display:none; background:var(--surface-2); border:1px solid var(--border); border-radius:12px; padding:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span style="font-size:13px; font-weight:600; color:var(--accent);">✨ AI 短影音貼文文案與 Hashtag</span>
+                <button class="btn" id="copyPostBtn" style="padding:5px 12px; font-size:12px;">一鍵複製整篇貼文</button>
+              </div>
+              <div id="socialTitles" style="font-size:12px; color:var(--muted); margin-bottom:10px;"></div>
+              <textarea id="socialPostArea" rows="6" style="width:100%; background:#0b0e14; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px; font-size:13px; resize:vertical; font-family:inherit;"></textarea>
             </div>
 
             <div class="preview-box" id="previewBox" style="display:none;">
@@ -533,6 +576,14 @@
     const resultVideo = document.getElementById("resultVideo");
     const revealBtn = document.getElementById("revealBtn");
     const downloadBtn = document.getElementById("downloadBtn");
+    const downloadVertBtn = document.getElementById("downloadVertBtn");
+    const dualSwitch = document.getElementById("dualSwitch");
+    const playMainBtn = document.getElementById("playMainBtn");
+    const playVertBtn = document.getElementById("playVertBtn");
+    const socialBox = document.getElementById("socialBox");
+    const socialTitles = document.getElementById("socialTitles");
+    const socialPostArea = document.getElementById("socialPostArea");
+    const copyPostBtn = document.getElementById("copyPostBtn");
     const historyList = document.getElementById("historyList");
     const localPathInput = document.getElementById("localPathInput");
     const runLocalBtn = document.getElementById("runLocalBtn");
@@ -541,6 +592,7 @@
     let pollTimer = null;
     let loadedPreviewFor = null;
     let loadedVideoFor = null;
+    let loadedSocialFor = null;
 
     durationRange.addEventListener("input", () => {
       durationLabel.textContent = `${durationRange.value} 秒`;
@@ -597,6 +649,17 @@
       }
     });
 
+    function appendDirectorFields(fd) {
+      fd.append("style", document.getElementById("styleSelect").value);
+      fd.append("profile", document.getElementById("profileSelect").value);
+      fd.append("aspect_ratio", document.getElementById("aspectSelect").value);
+      fd.append("pacing_mode", document.getElementById("pacingSelect").value);
+      fd.append("title_text", document.getElementById("titleInput").value);
+      fd.append("subtitle_text", document.getElementById("subtitleInput").value);
+      fd.append("target_duration", durationRange.value);
+      fd.append("use_ai", document.getElementById("useAiToggle").checked);
+    }
+
     function uploadAndRun(fileList) {
       const formData = new FormData();
       for (const f of fileList) {
@@ -605,10 +668,7 @@
       if (musicInput.files[0]) {
         formData.append("music", musicInput.files[0]);
       }
-      formData.append("style", document.getElementById("styleSelect").value);
-      formData.append("profile", document.getElementById("profileSelect").value);
-      formData.append("target_duration", durationRange.value);
-      formData.append("use_ai", document.getElementById("useAiToggle").checked);
+      appendDirectorFields(formData);
       formData.append("cleanup_uploads", document.getElementById("cleanupToggle").checked);
 
       uploadProgress.style.display = "block";
@@ -651,10 +711,7 @@
       }
       const fd = new FormData();
       fd.append("folder_path", path);
-      fd.append("style", document.getElementById("styleSelect").value);
-      fd.append("profile", document.getElementById("profileSelect").value);
-      fd.append("target_duration", durationRange.value);
-      fd.append("use_ai", document.getElementById("useAiToggle").checked);
+      appendDirectorFields(fd);
 
       const res = await fetch("/api/jobs/local-path", { method: "POST", body: fd });
       if (!res.ok) {
@@ -671,8 +728,12 @@
       currentJobId = jobId;
       loadedPreviewFor = null;
       loadedVideoFor = null;
+      loadedSocialFor = null;
       previewBox.style.display = "none";
       videoBox.style.display = "none";
+      socialBox.style.display = "none";
+      dualSwitch.style.display = "none";
+      downloadVertBtn.style.display = "none";
       jobPanel.style.display = "block";
       if (pollTimer) clearInterval(pollTimer);
       pollJob();
@@ -686,7 +747,7 @@
         if (!res.ok) return;
         const job = await res.json();
 
-        jobTitle.textContent = `任務 ${job.job_id}（${job.input_files.join(", ")}）`;
+        jobTitle.textContent = `任務 ${job.job_id}（${job.aspect_ratio} · ${job.pacing_mode === "hook_short" ? "Hook短影音" : "電影氛圍"}）`;
         jobStage.textContent = job.stage;
         jobPct.textContent = `${job.progress}%`;
         jobBar.style.width = `${job.progress}%`;
@@ -704,6 +765,16 @@
         logBox.textContent = job.logs.length ? job.logs.join("\n") : "等待日誌輸出...";
         logBox.scrollTop = logBox.scrollHeight;
 
+        if (job.social_copy && loadedSocialFor !== job.job_id) {
+          loadedSocialFor = job.job_id;
+          const titlesHtml = (job.social_copy.titles || [])
+            .map((t, i) => `<div>標題建議 ${i + 1}：<strong style="color:var(--text);">${t}</strong></div>`)
+            .join("");
+          socialTitles.innerHTML = titlesHtml;
+          socialPostArea.value = job.social_copy.full_post || "";
+          socialBox.style.display = "block";
+        }
+
         if (job.has_preview && loadedPreviewFor !== job.job_id) {
           loadedPreviewFor = job.job_id;
           previewImg.src = `/api/jobs/${job.job_id}/preview?t=${Date.now()}`;
@@ -715,6 +786,14 @@
           const vUrl = `/api/jobs/${job.job_id}/video`;
           resultVideo.src = vUrl;
           downloadBtn.href = vUrl;
+          if (job.has_vertical_output) {
+            const vVertUrl = `/api/jobs/${job.job_id}/video-vertical`;
+            downloadVertBtn.href = vVertUrl;
+            downloadVertBtn.style.display = "inline-block";
+            dualSwitch.style.display = "flex";
+            playMainBtn.onclick = () => { resultVideo.src = vUrl; resultVideo.play(); };
+            playVertBtn.onclick = () => { resultVideo.src = vVertUrl; resultVideo.play(); };
+          }
           videoBox.style.display = "block";
         }
 
@@ -725,6 +804,18 @@
         }
       } catch (e) {}
     }
+
+    copyPostBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(socialPostArea.value);
+        const orig = copyPostBtn.textContent;
+        copyPostBtn.textContent = "✅ 已複製！";
+        setTimeout(() => { copyPostBtn.textContent = orig; }, 1800);
+      } catch (e) {
+        socialPostArea.select();
+        document.execCommand("copy");
+      }
+    });
 
     revealBtn.addEventListener("click", async () => {
       if (!currentJobId) return;
@@ -739,7 +830,7 @@
         historyList.innerHTML = jobs.map(j => `
           <div class="history-item" onclick="selectJob('${j.job_id}')">
             <div>
-              <div style="font-weight:600; color:var(--text);">${j.style} · ${j.input_files.length} 檔</div>
+              <div style="font-weight:600; color:var(--text);">${j.aspect_ratio} · ${j.style} · ${j.input_files.length} 檔</div>
               <div style="color:var(--muted); font-size:11px;">${j.created_at}</div>
             </div>
             <span class="status-pill ${j.status}">${j.status === "completed" ? "完成" : j.status === "running" ? "執行中" : j.status === "failed" ? "失敗" : "排隊"}</span>

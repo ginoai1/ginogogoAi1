@@ -124,15 +124,52 @@ def curate_with_mlx(
 def select_and_order_clips(
     candidates: List[ClipCandidate],
     target_duration_sec: float = 45.0,
+    pacing_mode: str = "cinematic",
 ) -> List[ClipCandidate]:
-    """篩掉 discard 廢片，挑出總長最接近目標秒數的精華，並依敘事弧線排序。"""
+    """篩掉 discard 廢片，依剪輯節奏模式挑選與排序精華片段。
+
+    pacing_mode:
+      - "hook_short": 短影音爆款模式（前 2.2 秒放全片最高分最震撼鏡頭當 Hook，其餘快節奏 2.2~3.5 秒）
+      - "cinematic": 電影氛圍模式（依 開場大景 -> 中段推進/特寫 -> 高潮揭露 排序）
+    """
     valid = [c for c in candidates if c.shot_type != "discard"]
     if not valid:
         valid = list(candidates)
 
     valid.sort(key=lambda c: c.final_score, reverse=True)
 
-    selected: List[ClipCandidate] = []
+    if pacing_mode == "hook_short":
+        selected: List[ClipCandidate] = []
+        acc_dur = 0.0
+        for idx, clip in enumerate(valid):
+            if acc_dur >= target_duration_sec and selected:
+                break
+            # 第一顆鏡頭（全片最高分）裁成緊湊的 2.2 秒黃金鉤子 Hook
+            max_seg = 2.2 if idx == 0 else 3.2
+            if clip.duration_sec > max_seg:
+                # 取該段中段最穩的部分
+                trim_pad = (clip.duration_sec - max_seg) / 2.0
+                clip.start_sec = round(clip.start_sec + trim_pad, 2)
+                clip.end_sec = round(clip.start_sec + max_seg, 2)
+                clip.duration_sec = round(max_seg, 2)
+            selected.append(clip)
+            acc_dur += clip.duration_sec
+
+        # Hook 鎖定在最前面，其餘依敘事弧線順接
+        if len(selected) > 2:
+            hook = selected[0]
+            rest = sorted(
+                selected[1:],
+                key=lambda c: (
+                    SHOT_ARC_PRIORITY.get(c.shot_type, 1),
+                    c.source_path,
+                    c.start_sec,
+                ),
+            )
+            return [hook, *rest]
+        return selected
+
+    selected = []
     acc_dur = 0.0
     for clip in valid:
         if acc_dur >= target_duration_sec and selected:

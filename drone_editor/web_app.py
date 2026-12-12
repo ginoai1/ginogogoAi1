@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import queue
@@ -50,11 +51,17 @@ class JobState:
     music_file: Optional[str] = None
     style: str = "cinematic"
     profile: str = "auto"
+    aspect_ratio: str = "9:16"
+    pacing_mode: str = "hook_short"
+    title_text: str = ""
+    subtitle_text: str = ""
     target_duration: int = 45
     use_ai: bool = True
     output_mp4: str = ""
+    output_vertical_mp4: str = ""
     preview_img: str = ""
     plan_json: str = ""
+    social_json: str = ""
     cleanup_uploads: bool = False
     logs: List[str] = field(default_factory=list)
     error: str = ""
@@ -63,7 +70,17 @@ class JobState:
         data = asdict(self)
         data["has_preview"] = bool(self.preview_img and Path(self.preview_img).is_file())
         data["has_output"] = bool(self.output_mp4 and Path(self.output_mp4).is_file())
+        data["has_vertical_output"] = bool(
+            self.output_vertical_mp4 and Path(self.output_vertical_mp4).is_file()
+        )
         data["has_plan"] = bool(self.plan_json and Path(self.plan_json).is_file())
+        social_copy = None
+        if self.social_json and Path(self.social_json).is_file():
+            try:
+                social_copy = json.loads(Path(self.social_json).read_text(encoding="utf-8"))
+            except Exception:
+                social_copy = None
+        data["social_copy"] = social_copy
         return data
 
 
@@ -77,17 +94,19 @@ def _infer_stage_and_progress(line: str, cur_stage: str, cur_prog: int) -> tuple
     if "[掃描]" in line:
         return "掃描與 OpenCV 運鏡分析", max(cur_prog, 18)
     if "分析：" in line:
-        return "分析原始空拍畫面", min(42, max(cur_prog + 4, 24))
+        return "分析原始空拍畫面與構圖重心", min(42, max(cur_prog + 4, 24))
     if "[AI 挑片]" in line:
         return "本機 MLX-VLM AI 視覺挑片", max(cur_prog, 50)
     if "[音樂卡點]" in line:
-        return "分析背景音樂節拍卡點", max(cur_prog, 62)
+        return "分析背景音樂節拍卡點", max(cur_prog, 60)
+    if "[文案]" in line:
+        return "已生成短影音標題與貼文文案", max(cur_prog, 65)
     if "[計畫]" in line:
         return "建立剪輯時間軸計畫", max(cur_prog, 68)
     if "[預覽]" in line:
         return "已產出調色前後對比圖", max(cur_prog, 74)
     if "[渲染]" in line and "開始" in line:
-        return "Apple VideoToolbox 4K 硬體渲染中", max(cur_prog, 80)
+        return "Apple VideoToolbox 硬體渲染中", max(cur_prog, 80)
     if "[完成]" in line:
         return "渲染完成！", 100
     return cur_stage, cur_prog
@@ -116,9 +135,15 @@ def _worker_loop() -> None:
             "--output", job.output_mp4,
             "--profile", job.profile,
             "--style", job.style,
+            "--aspect", job.aspect_ratio,
+            "--pacing", job.pacing_mode,
             "--target-duration", str(job.target_duration),
             "--preview-lut",
         ]
+        if job.title_text.strip():
+            cmd.extend(["--title", job.title_text.strip()])
+        if job.subtitle_text.strip():
+            cmd.extend(["--subtitle", job.subtitle_text.strip()])
         if not job.use_ai:
             cmd.append("--no-ai")
         if job.music_file:
@@ -218,6 +243,10 @@ async def create_job_from_upload(
     music: Optional[UploadFile] = File(default=None),
     style: str = Form(default="cinematic"),
     profile: str = Form(default="auto"),
+    aspect_ratio: str = Form(default="9:16"),
+    pacing_mode: str = Form(default="hook_short"),
+    title_text: str = Form(default=""),
+    subtitle_text: str = Form(default=""),
     target_duration: int = Form(default=45),
     use_ai: bool = Form(default=True),
     cleanup_uploads: bool = Form(default=True),
@@ -268,8 +297,12 @@ async def create_job_from_upload(
 
     out_stem = f"Air3_{style}_{job_id}"
     output_mp4 = EXPORT_ROOT / f"{out_stem}.mp4"
+    output_vertical_mp4 = (
+        EXPORT_ROOT / f"{out_stem}_9x16.mp4" if aspect_ratio == "both" else None
+    )
     preview_img = EXPORT_ROOT / f"{out_stem}_color_preview.jpg"
     plan_json = EXPORT_ROOT / f"{out_stem}.plan.json"
+    social_json = EXPORT_ROOT / f"{out_stem}.social.json"
 
     job = JobState(
         job_id=job_id,
@@ -279,11 +312,17 @@ async def create_job_from_upload(
         music_file=music_saved_path,
         style=style,
         profile=profile,
+        aspect_ratio=aspect_ratio,
+        pacing_mode=pacing_mode,
+        title_text=title_text,
+        subtitle_text=subtitle_text,
         target_duration=max(10, min(180, target_duration)),
         use_ai=use_ai,
         output_mp4=str(output_mp4),
+        output_vertical_mp4=str(output_vertical_mp4) if output_vertical_mp4 else "",
         preview_img=str(preview_img),
         plan_json=str(plan_json),
+        social_json=str(social_json),
         cleanup_uploads=cleanup_uploads,
     )
     JOBS[job_id] = job
@@ -299,6 +338,10 @@ def create_job_from_local_path(
     music_path: str = Form(default=""),
     style: str = Form(default="cinematic"),
     profile: str = Form(default="auto"),
+    aspect_ratio: str = Form(default="9:16"),
+    pacing_mode: str = Form(default="hook_short"),
+    title_text: str = Form(default=""),
+    subtitle_text: str = Form(default=""),
     target_duration: int = Form(default=45),
     use_ai: bool = Form(default=True),
 ):
@@ -317,8 +360,12 @@ def create_job_from_local_path(
     job_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
     out_stem = f"Air3_{style}_{job_id}"
     output_mp4 = EXPORT_ROOT / f"{out_stem}.mp4"
+    output_vertical_mp4 = (
+        EXPORT_ROOT / f"{out_stem}_9x16.mp4" if aspect_ratio == "both" else None
+    )
     preview_img = EXPORT_ROOT / f"{out_stem}_color_preview.jpg"
     plan_json = EXPORT_ROOT / f"{out_stem}.plan.json"
+    social_json = EXPORT_ROOT / f"{out_stem}.social.json"
 
     job = JobState(
         job_id=job_id,
@@ -328,11 +375,17 @@ def create_job_from_local_path(
         music_file=mpath,
         style=style,
         profile=profile,
+        aspect_ratio=aspect_ratio,
+        pacing_mode=pacing_mode,
+        title_text=title_text,
+        subtitle_text=subtitle_text,
         target_duration=max(10, min(180, target_duration)),
         use_ai=use_ai,
         output_mp4=str(output_mp4),
+        output_vertical_mp4=str(output_vertical_mp4) if output_vertical_mp4 else "",
         preview_img=str(preview_img),
         plan_json=str(plan_json),
+        social_json=str(social_json),
         cleanup_uploads=False,
     )
     JOBS[job_id] = job
@@ -372,6 +425,18 @@ def get_job_video(job_id: str):
         job.output_mp4,
         media_type="video/mp4",
         filename=Path(job.output_mp4).name,
+    )
+
+
+@app.get("/api/jobs/{job_id}/video-vertical")
+def get_job_video_vertical(job_id: str):
+    job = JOBS.get(job_id)
+    if job is None or not job.output_vertical_mp4 or not Path(job.output_vertical_mp4).is_file():
+        raise HTTPException(status_code=404, detail="尚未產出 9:16 豎屏成片")
+    return FileResponse(
+        job.output_vertical_mp4,
+        media_type="video/mp4",
+        filename=Path(job.output_vertical_mp4).name,
     )
 
 

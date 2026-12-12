@@ -43,6 +43,75 @@ def select_video_encoder(prefer_hardware: bool = True, ten_bit: bool = True) -> 
     ]
 
 
+MACOS_CJK_FONTS = [
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+]
+
+
+def _find_cjk_font() -> Optional[str]:
+    for font_path in MACOS_CJK_FONTS:
+        if Path(font_path).is_file():
+            return font_path
+    return None
+
+
+def _escape_drawtext(text: str) -> str:
+    """跳脫 FFmpeg drawtext 特殊字元。"""
+    return (
+        text.replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace("%", "\\%")
+    )
+
+
+def build_title_overlay_filters(
+    title_text: str = "",
+    subtitle_text: str = "",
+    aspect_ratio: str = "16:9",
+) -> List[str]:
+    """建立片頭極簡電影標題字卡（0.3s 淡入 -> 2.8s 淡出）。"""
+    title = (title_text or "").strip()
+    subtitle = (subtitle_text or "").strip()
+    if not title and not subtitle:
+        return []
+
+    font = _find_cjk_font()
+    font_opt = f"fontfile='{font}':" if font else ""
+    alpha_expr = (
+        "if(lt(t,0.3),0,"
+        "if(lt(t,0.9),(t-0.3)/0.6,"
+        "if(lt(t,2.6),1,"
+        "if(lt(t,3.3),(3.3-t)/0.7,0))))"
+    )
+    is_vertical = aspect_ratio in ("9:16", "4:5")
+    title_size = "h/22" if is_vertical else "h/16"
+    sub_size = "h/42" if is_vertical else "h/34"
+    title_y = "(h-text_h)/2-24" if subtitle else "(h-text_h)/2"
+
+    filters: List[str] = []
+    if title:
+        filters.append(
+            f"drawtext={font_opt}text='{_escape_drawtext(title)}':"
+            f"fontcolor=white:fontsize={title_size}:"
+            f"x=(w-text_w)/2:y={title_y}:"
+            f"shadowcolor=black@0.65:shadowx=2:shadowy=2:"
+            f"alpha='{alpha_expr}'"
+        )
+    if subtitle:
+        filters.append(
+            f"drawtext={font_opt}text='{_escape_drawtext(subtitle)}':"
+            f"fontcolor=white@0.88:fontsize={sub_size}:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2+36:"
+            f"shadowcolor=black@0.65:shadowx=1:shadowy=1:"
+            f"alpha='{alpha_expr}'"
+        )
+    return filters
+
+
 def build_render_command(
     clips: List[ClipCandidate],
     output_path: Path,
@@ -63,6 +132,9 @@ def build_render_command(
     transition_sec: float = 0.4,
     sharpen_amount: float = 0.35,
     auto_exposure: bool = True,
+    aspect_ratio: str = "16:9",
+    title_text: str = "",
+    subtitle_text: str = "",
 ) -> List[str]:
     """組合單次 FFmpeg filter_complex 渲染指令（零中間檔）。"""
     if not clips:
@@ -83,7 +155,7 @@ def build_render_command(
     if has_music:
         cmd.extend(["-i", str(music_path)])
 
-    # 2. 為每段建立調色與時間基準濾鏡
+    # 2. 為每段建立調色、智慧畫幅裁切與時間基準濾鏡
     fc_parts: List[str] = []
     for idx, clip in enumerate(clips):
         effective_profile = (
@@ -99,6 +171,8 @@ def build_render_command(
             sharpen_amount=sharpen_amount,
             resolution=resolution,
             target_fps=target_fps,
+            aspect_ratio=aspect_ratio,
+            crop_x_ratio=clip.crop_x_ratio,
         )
         chain.append("setpts=PTS-STARTPTS")
         fc_parts.append(f"[{idx}:v]{','.join(chain)}[v{idx}]")
@@ -125,6 +199,16 @@ def build_render_command(
         concat_inputs = "".join(f"[v{i}]" for i in range(len(clips)))
         fc_parts.append(f"{concat_inputs}concat=n={len(clips)}:v=1:a=0[vout]")
         final_v = "[vout]"
+
+    # 3.5 片頭極簡電影標題字卡（若有填寫主/副標題）
+    title_filters = build_title_overlay_filters(
+        title_text=title_text,
+        subtitle_text=subtitle_text,
+        aspect_ratio=aspect_ratio,
+    )
+    if title_filters:
+        fc_parts.append(f"{final_v}{','.join(title_filters)}[vtitle]")
+        final_v = "[vtitle]"
 
     # 4. 音軌處理（空拍機原音多為螺旋槳風切聲，預設靜音並改配背景音樂）
     audio_map: List[str] = []
