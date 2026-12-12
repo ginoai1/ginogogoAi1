@@ -1,0 +1,11 @@
+# 核心依賴（跨平台）
+opencv-python>=4.10.0
+numpy>=1.26.0
+PyYAML>=6.0.1
+
+# 音樂節拍卡點（選配，不使用 --music 可略過）
+librosa>=0.10.2
+
+# Apple Silicon 本機 AI 視覺挑片（僅限 Mac M1/M2/M3/M4 安裝）
+# 請在 Mac Studio 上額外執行：
+#   pip install mlx-vlm

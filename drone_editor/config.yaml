@@ -1,0 +1,63 @@
+# DJI Air 3 自動剪輯與調色設定檔（路線 A：FFmpeg + OpenCV + MLX-VLM）
+# 專為 Mac Studio M4 (64GB / 1TB) 最佳化
+
+# 1. 空拍機色彩設定檔
+# 可選：dlog_m（10-bit D-Log M）、hlg（10-bit HLG）、normal（8-bit Rec.709）、auto（自動偵測）
+color_profile: dlog_m
+
+# 2. 調色風格預設
+# 可選：cinematic（電影冷暖對比）、natural_vivid（自然鮮明通透）、golden_hour（夕陽暖金）、none（僅做技術還原）
+style_preset: cinematic
+
+# 3. LUT 檔案路徑（相對於 drone_editor/ 目錄，或填寫絕對路徑）
+luts:
+  # 請至 DJI 官網下載 Air 3 官方 D-Log M to Rec.709 LUT 並放到此路徑
+  dlog_m_to_rec709: luts/DJI_Air3_DLogM_to_Rec709.cube
+  # 選配：自訂風格 .cube LUT（若有填寫且檔案存在，會優先於 style_preset）
+  creative_lut: ""
+
+# 4. 畫面自動分析與挑片參數（不產生大型中間檔，保護 1TB SSD）
+analysis:
+  sample_fps: 1.0          # 每秒抽幾幀做技術分析（1.0 兼顧速度與精準）
+  min_clip_sec: 3.0        # 單一精華片段最短秒數
+  max_clip_sec: 7.0        # 單一精華片段最長秒數
+  trim_head_sec: 2.0       # 自動略過每支原始檔開頭（起飛/調整雲台）
+  trim_tail_sec: 2.0       # 自動略過每支原始檔結尾（煞車/降落）
+  max_candidates: 24       # 最多送幾段候選給 AI 評分
+  target_duration_sec: 45  # 成片目標總長度（秒）
+
+# 5. 本機 AI 視覺評分（Apple Silicon MLX-VLM）
+ai_curator:
+  enabled: true
+  # 64GB Mac Studio 可流暢跑 7B（極速）或 32B（最高審美準度）：
+  # - mlx-community/Qwen2.5-VL-7B-Instruct-4bit（推薦日常，約佔 5GB RAM）
+  # - mlx-community/Qwen2.5-VL-32B-Instruct-4bit（進階精挑，約佔 19GB RAM）
+  model: mlx-community/Qwen2.5-VL-7B-Instruct-4bit
+  max_tokens: 256
+
+# 6. 背景音樂自動卡點（選配，執行時透過 --music 指定音檔即啟用）
+music:
+  beat_sync: true
+  fade_in_sec: 1.5
+  fade_out_sec: 2.5
+  volume: 0.85
+
+# 7. 輸出與硬體加速設定（Mac Studio M4 VideoToolbox）
+render:
+  # 輸出解析度：保持原始填 "source"，或指定 "3840x2160" / "1920x1080"
+  resolution: source
+  # 輸出幀率：保持原始填 0，或指定 30 / 60
+  fps: 0
+  # macOS 自動使用 hevc_videotoolbox；非 macOS 自動退回 libx265
+  prefer_hardware_encoder: true
+  # 10-bit 輸出（保留 Air 3 D-Log M 色彩漸層，不產生天空色帶）
+  ten_bit: true
+  # 目標碼率（Mbps），4K 30/60fps 建議 35～60
+  bitrate_mbps: 45
+  # 轉場效果：none（音樂卡點硬切，最乾淨）或 fade（柔順交叉淡化）
+  transition: fade
+  transition_sec: 0.4
+  # 輕微電影感銳化（0.0 關閉，建議 0.35）
+  sharpen_amount: 0.35
+  # 是否自動微調各段曝光與對比
+  auto_exposure_balance: true
