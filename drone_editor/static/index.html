@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DJI Air 3 自動剪輯與調色工作站</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #131823;
+      --surface-2: #1a2130;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef2f8;
+      --muted: #8b96ab;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --success: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.12), transparent 45%),
+                  radial-gradient(circle at 85% 10%, rgba(129, 140, 248, 0.10), transparent 40%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: #08101c;
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.25);
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .badge.ok { color: var(--success); border-color: rgba(52, 211, 153, 0.3); }
+    .badge.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.3); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    select, input[type="text"], input[type="range"] {
+      width: 100%;
+    }
+
+    select, input[type="text"] {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    select:focus, input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .toggle-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .music-picker {
+      background: var(--surface-2);
+      border: 1px dashed rgba(255,255,255,0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .music-picker:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    /* 超大拖曳區 */
+    .dropzone {
+      border: 2px dashed rgba(56, 189, 248, 0.35);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.06), rgba(19, 24, 35, 0.8));
+      padding: 46px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      position: relative;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+      transform: scale(1.01);
+      box-shadow: 0 0 36px rgba(56, 189, 248, 0.2);
+    }
+
+    .dropzone-icon {
+      font-size: 42px;
+      margin-bottom: 10px;
+    }
+
+    .dropzone h2 {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .dropzone p {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .dropzone .hint {
+      margin-top: 12px;
+      display: inline-block;
+      font-size: 12px;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    .path-bar {
+      margin-top: 14px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #07101c;
+      border: none;
+      border-radius: 10px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s;
+    }
+
+    .btn:hover { opacity: 0.9; }
+    .btn.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .upload-progress {
+      margin-top: 14px;
+      display: none;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.25s ease;
+    }
+
+    .job-panel {
+      margin-top: 20px;
+      display: none;
+    }
+
+    .stage-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+
+    .status-pill {
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .status-pill.running { background: rgba(56, 189, 248, 0.18); color: var(--accent); }
+    .status-pill.queued { background: rgba(251, 191, 36, 0.18); color: var(--warn); }
+    .status-pill.completed { background: rgba(52, 211, 153, 0.18); color: var(--success); }
+    .status-pill.failed { background: rgba(248, 113, 113, 0.18); color: var(--danger); }
+
+    .media-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .preview-box img, .video-box video {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #000;
+      display: block;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    .log-box {
+      margin-top: 16px;
+      background: #090c11;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #a9b4c7;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .history-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .history-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .history-item:hover {
+      border-color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">A3</div>
+        <div>
+          <h1>DJI Air 3 自動剪輯與調色工作站</h1>
+          <div class="subtitle">Mac Studio 本機 AI 挑片（MLX-VLM）＋ Apple VideoToolbox 4K 10-bit 渲染</div>
+        </div>
+      </div>
+      <div class="badges" id="systemBadges">
+        <span class="badge">檢查本機環境中...</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- 左側設定欄 -->
+      <aside class="card">
+        <div class="card-title">調色與剪輯設定</div>
+
+        <div class="field">
+          <label for="styleSelect">調色風格</label>
+          <select id="styleSelect">
+            <option value="cinematic" selected>電影冷暖對比（Cinematic）</option>
+            <option value="natural_vivid">自然通透鮮明（Natural Vivid）</option>
+            <option value="golden_hour">夕陽暖金氛圍（Golden Hour）</option>
+            <option value="none">僅做色彩還原（None）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="profileSelect">Air 3 拍攝色彩模式</label>
+          <select id="profileSelect">
+            <option value="auto" selected>自動偵測（推薦）</option>
+            <option value="dlog_m">10-bit D-Log M</option>
+            <option value="hlg">10-bit HLG</option>
+            <option value="normal">8-bit 普通色彩（Normal）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="durationRange">成片目標長度：<strong id="durationLabel">45 秒</strong></label>
+          <input type="range" id="durationRange" min="15" max="120" step="5" value="45" />
+        </div>
+
+        <div class="field">
+          <label>背景音樂（選配，自動偵測拍點卡點）</label>
+          <div class="music-picker" id="musicPicker">
+            <span id="musicName">點此選擇 .mp3 / .wav 音樂檔</span>
+            <span style="color: var(--accent);">選擇</span>
+          </div>
+          <input type="file" id="musicInput" accept=".mp3,.wav,.m4a,.aac,.flac" hidden />
+        </div>
+
+        <div class="toggle-row">
+          <span>啟用本機 AI 視覺挑片（MLX-VLM）</span>
+          <input type="checkbox" id="useAiToggle" checked />
+        </div>
+
+        <div class="toggle-row">
+          <span>完成後自動清理暫存上傳檔（省 SSD）</span>
+          <input type="checkbox" id="cleanupToggle" checked />
+        </div>
+
+        <div style="margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px;">
+          <div class="card-title" style="margin-bottom: 8px;">近期任務</div>
+          <div class="history-list" id="historyList">
+            <div style="font-size: 12px; color: var(--muted);">尚無任務紀錄</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右側主拖曳與進度區 -->
+      <main>
+        <div class="card">
+          <div class="dropzone" id="dropzone">
+            <div class="dropzone-icon">🎬</div>
+            <h2>把 DJI Air 3 影片直接拖進這裡</h2>
+            <p>放開滑鼠就會自動開始挑片、調色與 4K 硬體加速輸出</p>
+            <span class="hint">支援多支 .MP4 / .MOV 一次拖曳，或點此選取檔案</span>
+            <input type="file" id="fileInput" accept=".mp4,.mov,.m4v,.mkv" multiple hidden />
+          </div>
+
+          <div class="upload-progress" id="uploadProgress">
+            <div class="stage-row">
+              <span id="uploadText">正在傳送素材至本機工作站...</span>
+              <span id="uploadPct">0%</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" id="uploadBar"></div>
+            </div>
+          </div>
+
+          <!-- 免複製模式：直接貼本機資料夾路徑 -->
+          <div class="path-bar">
+            <input type="text" id="localPathInput" placeholder="或者直接貼上本機資料夾路徑（免複製大檔，例如 ~/Desktop/Air3_Raw）" />
+            <button class="btn secondary" id="runLocalBtn">直接執行</button>
+          </div>
+        </div>
+
+        <!-- 任務狀態與成果展示卡片 -->
+        <div class="card job-panel" id="jobPanel">
+          <div class="card-title">
+            <span id="jobTitle">任務執行中</span>
+            <span class="status-pill running" id="jobStatusPill">執行中</span>
+          </div>
+
+          <div class="stage-row">
+            <span id="jobStage">準備中...</span>
+            <strong id="jobPct">0%</strong>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="jobBar"></div>
+          </div>
+
+          <div class="media-grid">
+            <div class="video-box" id="videoBox" style="display:none;">
+              <div style="font-size:13px; color:var(--success); margin-bottom:8px; font-weight:600;">
+                ✅ 4K 成片已完成
+              </div>
+              <video id="resultVideo" controls playsinline></video>
+              <div class="action-row">
+                <button class="btn" id="revealBtn">在 Finder 中顯示成片</button>
+                <a class="btn secondary" id="downloadBtn" download style="text-decoration:none;">下載 .mp4</a>
+              </div>
+            </div>
+
+            <div class="preview-box" id="previewBox" style="display:none;">
+              <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">
+                調色前後對比預覽（左：原片 ／ 右：調色後）
+              </div>
+              <img id="previewImg" alt="調色前後對比預覽" />
+            </div>
+          </div>
+
+          <div class="log-box" id="logBox">等待日誌輸出...</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const musicPicker = document.getElementById("musicPicker");
+    const musicInput = document.getElementById("musicInput");
+    const musicName = document.getElementById("musicName");
+    const durationRange = document.getElementById("durationRange");
+    const durationLabel = document.getElementById("durationLabel");
+    const uploadProgress = document.getElementById("uploadProgress");
+    const uploadBar = document.getElementById("uploadBar");
+    const uploadPct = document.getElementById("uploadPct");
+    const uploadText = document.getElementById("uploadText");
+    const jobPanel = document.getElementById("jobPanel");
+    const jobTitle = document.getElementById("jobTitle");
+    const jobStatusPill = document.getElementById("jobStatusPill");
+    const jobStage = document.getElementById("jobStage");
+    const jobPct = document.getElementById("jobPct");
+    const jobBar = document.getElementById("jobBar");
+    const logBox = document.getElementById("logBox");
+    const previewBox = document.getElementById("previewBox");
+    const previewImg = document.getElementById("previewImg");
+    const videoBox = document.getElementById("videoBox");
+    const resultVideo = document.getElementById("resultVideo");
+    const revealBtn = document.getElementById("revealBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const historyList = document.getElementById("historyList");
+    const localPathInput = document.getElementById("localPathInput");
+    const runLocalBtn = document.getElementById("runLocalBtn");
+
+    let currentJobId = null;
+    let pollTimer = null;
+    let loadedPreviewFor = null;
+    let loadedVideoFor = null;
+
+    durationRange.addEventListener("input", () => {
+      durationLabel.textContent = `${durationRange.value} 秒`;
+    });
+
+    musicPicker.addEventListener("click", () => musicInput.click());
+    musicInput.addEventListener("change", () => {
+      musicName.textContent = musicInput.files[0]
+        ? `🎵 ${musicInput.files[0].name}`
+        : "點此選擇 .mp3 / .wav 音樂檔";
+    });
+
+    // 載入本機系統與 LUT 狀態
+    async function loadSystemInfo() {
+      try {
+        const res = await fetch("/api/system");
+        const info = await res.json();
+        const badges = [];
+        badges.push(`<span class="badge ok">● ${info.os} ${info.machine}</span>`);
+        badges.push(info.has_ffmpeg
+          ? `<span class="badge ok">✓ FFmpeg 就緒</span>`
+          : `<span class="badge warn">⚠ 未安裝 FFmpeg</span>`);
+        badges.push(info.has_dlog_lut
+          ? `<span class="badge ok">✓ DJI 官方 D-Log M LUT</span>`
+          : `<span class="badge warn">⚡ 內建 D-Log M 還原曲線</span>`);
+        document.getElementById("systemBadges").innerHTML = badges.join("");
+      } catch (e) {}
+    }
+
+    // 拖曳互動
+    dropzone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length > 0) uploadAndRun(fileInput.files);
+    });
+
+    ["dragenter", "dragover"].forEach(evt => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      });
+    });
+
+    ["dragleave", "drop"].forEach(evt => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+      });
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+      const files = e.dataTransfer.files;
+      if (files && files.length > 0) {
+        uploadAndRun(files);
+      }
+    });
+
+    function uploadAndRun(fileList) {
+      const formData = new FormData();
+      for (const f of fileList) {
+        formData.append("files", f);
+      }
+      if (musicInput.files[0]) {
+        formData.append("music", musicInput.files[0]);
+      }
+      formData.append("style", document.getElementById("styleSelect").value);
+      formData.append("profile", document.getElementById("profileSelect").value);
+      formData.append("target_duration", durationRange.value);
+      formData.append("use_ai", document.getElementById("useAiToggle").checked);
+      formData.append("cleanup_uploads", document.getElementById("cleanupToggle").checked);
+
+      uploadProgress.style.display = "block";
+      uploadBar.style.width = "0%";
+      uploadPct.textContent = "0%";
+      uploadText.textContent = `正在傳送 ${fileList.length} 支影片到本機工作站...`;
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/jobs/upload");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          const pct = Math.round((e.loaded / e.total) * 100);
+          uploadBar.style.width = `${pct}%`;
+          uploadPct.textContent = `${pct}%`;
+        }
+      };
+      xhr.onload = () => {
+        uploadProgress.style.display = "none";
+        fileInput.value = "";
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const job = JSON.parse(xhr.responseText);
+          selectJob(job.job_id);
+          refreshHistory();
+        } else {
+          alert("上傳失敗：" + xhr.responseText);
+        }
+      };
+      xhr.onerror = () => {
+        uploadProgress.style.display = "none";
+        alert("連線失敗，請確認本機伺服器正在執行。");
+      };
+      xhr.send(formData);
+    }
+
+    runLocalBtn.addEventListener("click", async () => {
+      const path = localPathInput.value.trim();
+      if (!path) {
+        alert("請先貼上本機影片資料夾路徑！");
+        return;
+      }
+      const fd = new FormData();
+      fd.append("folder_path", path);
+      fd.append("style", document.getElementById("styleSelect").value);
+      fd.append("profile", document.getElementById("profileSelect").value);
+      fd.append("target_duration", durationRange.value);
+      fd.append("use_ai", document.getElementById("useAiToggle").checked);
+
+      const res = await fetch("/api/jobs/local-path", { method: "POST", body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "路徑無效" }));
+        alert(err.detail || "建立任務失敗");
+        return;
+      }
+      const job = await res.json();
+      selectJob(job.job_id);
+      refreshHistory();
+    });
+
+    function selectJob(jobId) {
+      currentJobId = jobId;
+      loadedPreviewFor = null;
+      loadedVideoFor = null;
+      previewBox.style.display = "none";
+      videoBox.style.display = "none";
+      jobPanel.style.display = "block";
+      if (pollTimer) clearInterval(pollTimer);
+      pollJob();
+      pollTimer = setInterval(pollJob, 1200);
+    }
+
+    async function pollJob() {
+      if (!currentJobId) return;
+      try {
+        const res = await fetch(`/api/jobs/${currentJobId}`);
+        if (!res.ok) return;
+        const job = await res.json();
+
+        jobTitle.textContent = `任務 ${job.job_id}（${job.input_files.join(", ")}）`;
+        jobStage.textContent = job.stage;
+        jobPct.textContent = `${job.progress}%`;
+        jobBar.style.width = `${job.progress}%`;
+
+        const pillMap = {
+          queued: ["排隊中", "queued"],
+          running: ["執行中", "running"],
+          completed: ["已完成", "completed"],
+          failed: ["失敗", "failed"],
+        };
+        const [label, cls] = pillMap[job.status] || [job.status, "running"];
+        jobStatusPill.textContent = label;
+        jobStatusPill.className = `status-pill ${cls}`;
+
+        logBox.textContent = job.logs.length ? job.logs.join("\n") : "等待日誌輸出...";
+        logBox.scrollTop = logBox.scrollHeight;
+
+        if (job.has_preview && loadedPreviewFor !== job.job_id) {
+          loadedPreviewFor = job.job_id;
+          previewImg.src = `/api/jobs/${job.job_id}/preview?t=${Date.now()}`;
+          previewBox.style.display = "block";
+        }
+
+        if (job.has_output && job.status === "completed" && loadedVideoFor !== job.job_id) {
+          loadedVideoFor = job.job_id;
+          const vUrl = `/api/jobs/${job.job_id}/video`;
+          resultVideo.src = vUrl;
+          downloadBtn.href = vUrl;
+          videoBox.style.display = "block";
+        }
+
+        if (job.status === "completed" || job.status === "failed") {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          refreshHistory();
+        }
+      } catch (e) {}
+    }
+
+    revealBtn.addEventListener("click", async () => {
+      if (!currentJobId) return;
+      await fetch(`/api/jobs/${currentJobId}/reveal`, { method: "POST" });
+    });
+
+    async function refreshHistory() {
+      try {
+        const res = await fetch("/api/jobs");
+        const jobs = await res.json();
+        if (!jobs.length) return;
+        historyList.innerHTML = jobs.map(j => `
+          <div class="history-item" onclick="selectJob('${j.job_id}')">
+            <div>
+              <div style="font-weight:600; color:var(--text);">${j.style} · ${j.input_files.length} 檔</div>
+              <div style="color:var(--muted); font-size:11px;">${j.created_at}</div>
+            </div>
+            <span class="status-pill ${j.status}">${j.status === "completed" ? "完成" : j.status === "running" ? "執行中" : j.status === "failed" ? "失敗" : "排隊"}</span>
+          </div>
+        `).join("");
+      } catch (e) {}
+    }
+
+    loadSystemInfo();
+    refreshHistory();
+  </script>
+</body>
+</html>
